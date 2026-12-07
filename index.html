@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UnitedXR mijn rooster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<style>
+/* VOICE everyday tool, used standing in a corridor between talks
+   IDEA a Swiss station departure board: hanging times, platforms (rooms) side by side
+   PICTURE the timetable itself, parallel sessions as swipeable cards per half hour
+   COLOUR white / black, signal red for favourites and "nu"; night #0e0e0e
+   TYPE Archivo 800 wide for times + Archivo text
+   LAYOUT laptop: time column left, cards in a grid; phone: time above, cards swipe sideways */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#62656b,#a0a3a8);--line:light-dark(#e2e2e2,#2b2b2b);--card:light-dark(#f3f3f2,#1a1a1a);--red:light-dark(#e4002b,#ff3d5a);--redbg:light-dark(#fff0f2,#2a0e13)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.45 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{padding-top:22px;padding-bottom:10px;border-bottom:6px solid var(--ink)}
+.top h1{margin:0;font-size:clamp(30px,6vw,46px);line-height:1.05;letter-spacing:-.02em;font-weight:800;font-stretch:112%}
+.top p{margin:4px 0 0;color:var(--mut)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding-block:10px}
+.days{display:flex;gap:6px}
+.day{border:2px solid var(--ink);background:none;border-radius:10px;min-height:48px;padding:4px 12px;display:flex;align-items:baseline;gap:6px;cursor:pointer;position:relative}
+.day b{font-size:24px;font-weight:800;font-stretch:115%;line-height:1}
+.day[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.day .ct{position:absolute;top:-8px;right:-8px;background:var(--red);color:#fff;font-size:12px;font-weight:700;border-radius:99px;min-width:20px;height:20px;display:grid;place-items:center;padding:0 5px}
+.views{display:flex;border:2px solid var(--ink);border-radius:10px;overflow:hidden}
+.views button{border:0;background:none;min-height:44px;padding:0 14px;cursor:pointer;font-weight:600;white-space:nowrap}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.tools{display:flex;gap:8px;flex:1 1 260px;align-items:center}
+.tools input[type=search]{flex:1;min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);font-size:16px}
+.chk{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;color:var(--mut);cursor:pointer;min-height:44px}
+.chk input{width:18px;height:18px;accent-color:var(--red)}
+button:focus-visible,input:focus-visible,select:focus-visible,.card:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.next{background:var(--ink);color:var(--bg)}
+.next .wrap{padding-block:10px;display:flex;flex-direction:column;gap:2px;font-size:15px}
+.next .wrap:empty{display:none}
+.next b{font-weight:700}
+.next .lbl{color:var(--red);font-weight:800;margin-right:6px}
+:root{--hh:130px}
+</style>
+
+<header class="top wrap">
+  <h1>UnitedXR Europe</h1>
+  <p>Brussel · 7–9 december · tik de ster bij wat je wilt zien</p>
+</header>
+<div class="bar" id="bar">
+  <div class="wrap">
+    <div class="days" id="days"></div>
+    <div class="views" role="group" aria-label="Weergave">
+      <button id="v-prog" aria-pressed="true">Programma</button>
+      <button id="v-plan" aria-pressed="false">Mijn planning</button>
+    </div>
+    <div class="tools" id="tools">
+      <input type="search" id="q" placeholder="Zoek titel, spreker, zaal" aria-label="Zoeken">
+      <label class="chk"><input type="checkbox" id="vip"> VIP-only</label>
+    </div>
+  </div>
+  <div class="next"><div class="wrap" id="next"></div></div>
+</div>
+
+<style>
+main{padding-bottom:80px}
+.slot{display:grid;grid-template-columns:96px minmax(0,1fr);gap:14px;padding-block:16px;border-bottom:1px solid var(--line);scroll-margin-top:var(--hh)}
+.slot.past{opacity:.5}
+.tm b{display:block;font-size:34px;line-height:1;font-weight:800;font-stretch:115%;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.tm span{display:block;font-size:13px;color:var(--mut);margin-top:4px}
+.slot.now .tm b{color:var(--red)}
+.info{font-size:14px;color:var(--mut);margin:0 0 8px}
+.info b{color:var(--ink);font-weight:600}
+.ong{font-size:14px;color:var(--mut);margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px}
+.ong button{border:1px dashed var(--line);background:none;border-radius:8px;padding:4px 8px;text-align:left;cursor:pointer;font-size:13px;color:var(--mut)}
+.ong button.f{border:1px solid var(--red);color:var(--red)}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.card{position:relative;background:var(--card);border:2px solid transparent;border-radius:12px;padding:12px 52px 12px 12px;cursor:pointer}
+.card.fav{border-color:var(--red);background:var(--redbg)}
+.card.own{background:var(--ink);color:var(--bg)}
+.card.own .rm,.card.own .sp,.card.own .tt{color:color-mix(in srgb,var(--bg) 75%,var(--ink))}
+.ch{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px}
+.rm{display:flex;align-items:center;gap:6px;color:var(--mut);font-weight:600}
+.rm i{width:10px;height:10px;border-radius:2px;flex:none}
+.tt{white-space:nowrap;color:var(--mut);font-variant-numeric:tabular-nums}
+.live{background:var(--red);color:#fff;font-weight:700;border-radius:99px;padding:0 8px;font-size:12px}
+.vipb{border:1px solid var(--mut);border-radius:99px;padding:0 7px;font-size:12px;color:var(--mut)}
+.card h3{margin:6px 0 4px;font-size:16.5px;line-height:1.25;font-weight:700}
+.sp{margin:0;font-size:14px;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card.open .sp{-webkit-line-clamp:unset;display:block}
+.star{position:absolute;top:6px;right:6px;width:44px;height:44px;border:0;background:none;border-radius:10px;cursor:pointer;display:grid;place-items:center;color:var(--mut)}
+.star svg{width:26px;height:26px}
+.star[aria-pressed=true]{color:var(--red)}
+.star[aria-pressed=true] path{fill:currentColor}
+.empty{padding:40px 0;color:var(--mut);font-size:17px}
+@media (max-width:700px){
+  .slot{grid-template-columns:minmax(0,1fr);gap:8px}
+  .tm{display:flex;align-items:baseline;gap:10px}
+  .tm b{font-size:30px}
+  .tm span{margin:0}
+  .row{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin-inline:calc(-1*max(16px,4vw));padding-inline:max(16px,4vw);scroll-padding-inline:max(16px,4vw);padding-bottom:4px;scrollbar-width:none}
+  .row::-webkit-scrollbar{display:none}
+  .row .card{flex:0 0 min(82%,300px);scroll-snap-align:start}
+  .row .card:only-child{flex-basis:100%}
+}
+</style>
+<main class="wrap" id="main"></main>
+
+<style>
+.plan{list-style:none;margin:0;padding:0}
+.pi{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;padding-block:14px;border-bottom:1px solid var(--line);align-items:start}
+.pi .pt b{display:block;font-size:30px;line-height:1;font-weight:800;font-stretch:115%;font-variant-numeric:tabular-nums}
+.pi .pt span{font-size:13px;color:var(--mut)}
+.pi h3{margin:4px 0 2px;font-size:17px;line-height:1.25}
+.pi.cf .pt b{color:var(--red)}
+.pi .warn{margin:4px 0 0;color:var(--red);font-size:14px;font-weight:600}
+.pi.own h3::before{content:"Eigen · ";color:var(--mut);font-weight:600}
+.pi .act{display:flex;gap:4px}
+.pi .act button{min-height:44px;min-width:44px;border:1.5px solid var(--line);background:none;border-radius:10px;padding:0 10px;cursor:pointer;font-size:14px}
+.gap{padding:8px 0 8px 110px;color:var(--mut);font-size:14px;border-bottom:1px solid var(--line)}
+form.own{margin-top:28px;background:var(--card);border-radius:14px;padding:16px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+form.own h2{grid-column:1/-1;margin:0;font-size:22px;font-weight:800;font-stretch:112%}
+form.own label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mut)}
+form.own .w2{grid-column:span 2}
+form.own input,form.own select{min-height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);font-size:16px;color:var(--ink)}
+form.own .btns{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{min-height:44px;border:2px solid var(--ink);border-radius:10px;padding:0 16px;font-weight:700;cursor:pointer;background:var(--ink);color:var(--bg)}
+.btn.ghost{background:none;color:var(--ink)}
+.err{color:var(--red);font-size:14px}
+.toast{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:8px 8px 8px 16px;display:flex;gap:12px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
+.toast button{min-height:40px;border:0;border-radius:8px;background:var(--red);color:#fff;font-weight:700;padding:0 12px;cursor:pointer}
+@media (max-width:700px){
+  .pi{grid-template-columns:64px minmax(0,1fr);gap:10px}
+  .pi .pt b{font-size:22px}
+  .pi .act{grid-column:2}
+  .gap{padding-left:74px}
+  form.own{grid-template-columns:repeat(2,minmax(0,1fr))}
+  form.own .w2{grid-column:1/-1}
+}
+</style>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+{
+const RAW=[
+[0,"09:00","09:25","MS","Opening Keynote: European XR Ecosystem","Alexandra Gérard, Ori Inbar (UnitedXR Europe), Rehana Schwinninger-Ladak (European Commission), Michael Barngrover (XR4Europe)"],
+[0,"09:30","10:25","MS","Three Associations, One XR Ecosystem","Anne Bajart (European Commission), Camille Donegan (Eirmersive | XR4Europe), Matthieu Worm (Virtual Worlds Association), Patrick Bourdot (EuroXR)"],
+[0,"10:30","10:55","MS","I, Spatial: The State of XR","Ori Inbar (UnitedXR Europe)"],
+[0,"11:00","11:25","MS","Computing for the Real World: Inside SPECS and SnapOS 3.0","Daniel Wagner (SPECS)"],
+[0,"11:30","11:55","MS","Hong Kong Digital Entertainment Association Keynote","Gabriel Pang (HKDEA), David Castañeda Contreras (Visionaries 777)"],
+[0,"12:00","13:00","NET","Lunch",""],
+[0,"12:00","17:00","EXPO","Expo & Playground",""],
+[0,"12:40","14:50","PITCH","Meet the EU-Funded Projects",""],
+[0,"13:00","13:25","TR4","The AI-XR Convergence: How Intelligent Systems Are Rewriting Spatial Storytelling","Elisabetta Rotolo (MIAT Multiverse Institute)"],
+[0,"13:00","13:25","TR2","Prompt to Experience: Building Your First SPECS Lens with CLAD","Andrew Douglas (Sunflovr)"],
+[0,"13:00","14:00","TR3","What Happens after an EU Project?","Michael Barngrover (XR4Europe), Adelina Dinu (European Commission), Patrick Bourdot (EuroXR), Giuseppe Amato (CNR-ISTI), Emmanuel Helbert (Alcatel-Lucent Enterprise), Silvana Muscella (Trust-IT Services), Alain Pagani (DFKI)"],
+[0,"13:30","13:55","TR2","Spatial Storytelling: The Next Generation of Content with Lureo","Michael Guerin (Lureo), Sonya Seddarasan, MaryAnn Talavera (NYU), Bee Kapitan (Interactive Bee Media)"],
+[0,"13:30","13:55","TR4","Frictionless XR at Scale: From Implementation to AI-Powered Content Creation","Christian Hergt (Bosch Digital), Mads Troelsgaard (SynergyXR)"],
+[0,"13:30","13:55","MS","Building for AI Glasses from Meta","Oscar Falmer (Meta)"],
+[0,"13:30","13:55","TR1","Five Questions to Ask Before You Buy Your Next XR Device","Ryan Van Deusen (ArborXR)"],
+[0,"14:00","14:25","TR1","Beyond the POC: How to Scale XR Innovation Without Starting from Scratch","Thomas Kubski (Deloitte Digital), Jeremy Moussai, Bastien Chanot (Nestlé)"],
+[0,"14:00","14:25","TR4","When AI and Nature Come Together through Immersive Tech","Mitch Turnbull (Bramble Media & University of Bristol)"],
+[0,"14:00","14:25","TR2","Threads of Colour: Deploying City-Scale 3D Gaussian Splats and AI World Models in the Browser","Lukasz Mirocha (Opus Lab)"],
+[0,"14:00","14:25","MS","SPECS in Enterprise: Building and Partnering with SPECS for Work","Wayne Scullino (SPECS), Florian Haspinger (Hololight), Mark Chabot (Trifork)"],
+[0,"14:00","15:00","VIP","Roundtable: Scaling AR Solutions Beyond Pilot Purgatory (Enterprise/Gov VIP only)","Mark Sage (The AREA)"],
+[0,"14:15","15:30","TR3","Operationalising the European XR Code of Conduct","Mariachiara Tirinzoni (XRSI Europe), Laetitia Bochud (Virtual Switzerland), Louise Hallström (imec-SMIT VUB), Oliver D'Adda (XRSI Europe)"],
+[0,"14:30","14:55","TR1","Building XR for the Business","Ewa Miernik, Johan Johnsson (Volvo Group)"],
+[0,"14:30","14:55","MS","The Evolution of Smart Eyewear: An Historical Perspective where Optics and Photonics Merge","Sara Mautino (HMD-HOT-SPOT)"],
+[0,"14:30","14:55","TR4","Nobody Warned Us: What AI is doing to XR Careers","Sébastien Nahon (UCLouvain & XR Wallonia HITT), Christophe Hermanns (Vigo Creative)"],
+[0,"14:30","14:55","TR2","Take Up Space!: Spatial Design Best Practices for SPECS","Lafiya Watson (Bad Chick Studios), Danny Pimentel (University of Oregon)"],
+[0,"15:05","15:55","PITCH","Pitch Session – Builders","Dinesh Punni (immersive insiders)"],
+[0,"15:20","15:40","TR4","Prediction Is Authorship: Who Writes a World That Predicts You?","Valentino Megale (Softcare Studios), Saskia Groenewegen (Sopra Steria)"],
+[0,"15:30","15:55","TR1","XR: A Critical Success Factor for the Energy Transition","Jop van Amelsfoort, Kitty Weijman-Beem (Alliander)"],
+[0,"15:30","15:55","TR2","Make Stuff Move: Animation & Motion Techniques in SPECS","Max van Leeuwen (Max & Liisi)"],
+[0,"15:30","16:30","WR2","Experiencing Corrupted Visions through a Smart Glasses Sandbox (ronde 1)","Sanderijn Kuijvenhoven, John Walker, Paul Melis, Mark Cole (SURF)"],
+[0,"15:45","16:10","TR4","From Generative Short Films to Immersive Storytelling","Rafael Pavon (Tingles & Goosebumps)"],
+[0,"15:45","16:45","TR3","European Leadership in Global Initiatives","Miguel Seabra Melo (Metaverse Standards Forum), Rolf Kruse (FH Erfurt), Tracey Swales (Portable Kingdom), Luke Porwol (Reality Hack @ MIT)"],
+[0,"16:00","16:25","TR1","How Android XR Unlocks Spatial Computing for the Enterprise","Sean Ginevan (Google), Ioana Dolhan (Qualcomm)"],
+[0,"16:00","16:25","TR2","The World Is Your Interface","Danny Marree (Verticar)"],
+[0,"16:00","16:30","MS","Trends in Immersive Storytelling: 10 years of Venice Immersive","Liz Rosenthal (Venice Biennale & Power to the Pixel), Andrey Lunev (XR Crowd)"],
+[0,"16:00","17:00","VIP","Roundtable: Trusted XR: Sovereignty, Data Security & Device Choice (Enterprise/Gov VIP only)","Marc Bringuier (Augmentalix)"],
+[0,"16:05","17:05","B2B","B2B Session – Builders",""],
+[0,"16:15","16:35","TR4","You Don't Need to be a Software Engineer to Build AR Apps with AI","Prashanthan Ganeswaran (prash.makes)"],
+[0,"16:30","16:55","TR1","The ESA XR Plugin","Andres Martin-Barrio (ESA-ESTEC)"],
+[0,"16:30","16:55","TR2","350 Million Minutes: How Spatial Data Changes XR Design","Nicola Anderson (Cognitive3D)"],
+[0,"16:30","17:30","WR2","Experiencing Corrupted Visions through a Smart Glasses Sandbox (ronde 2)","Sanderijn Kuijvenhoven, John Walker, Paul Melis, Mark Cole (SURF)"],
+[0,"16:40","17:00","TR4","From Idea to Finished Project: Rapid XR Development with AI","Natasha Gubernov"],
+[0,"17:00","17:25","TR2","Navigating the EU AI Act in Collaborative AI Production: How Do Creators Stay in Control?","Tim Deussen (Studio Deussen)"],
+[0,"17:00","17:25","TR1","XR in Training, from Knowledge to Operational Readiness","Sarah Meersschaut (INEOS Olefins Belgium)"],
+[0,"17:00","17:25","TR4","XR-AI Content Creation: From Robots to Mars","Eoghan Kidney (Irish Manufacturing Research)"],
+[0,"17:30","18:30","SOC","Welcome Party (sponsored by Meta)",""],
+[1,"09:00","13:00","TR2","Scientific Conference (JMIR Publications)","Oliver Schreer (Fraunhofer HHI), Jelle Demanet (ENT.A), Cristina Obae (NEdHo), Owain Llwyd (Wild Sounds of Wales), Siamak Bazzaz (Univ. of Oulu), Kevin Laibson (Agile Lens), Tineke Van Vrekhem (UZ Gent), Leon Pietschmann (Abra Intelligence), Richard Armstrong (City of London), Karolina Wylezek (CWI), Julián Cabrera (UPM)"],
+[1,"10:00","10:25","MS","AI Glasses Around the World: How Are Communities Using them Today?","Mark Williams (Deloitte), Bartolomeo Poggi (Meta)"],
+[1,"10:00","11:00","EXPO","Expo Tour: Healthcare & Pharmaceuticals (VIP only)","Bob Fine (IVRHA)"],
+[1,"10:00","11:00","EXPO","Expo Tour: Manufacturing & Industrial (VIP only)","Jan Pflueger (advisXR)"],
+[1,"10:30","10:55","TR4","AI Avatars: Making Immersive Training More Flexible and Realistic","Saskia Groenewegen (Sopra Steria)"],
+[1,"10:30","10:55","TR1","Integrating XR Learning into the Mainstream","Laurent Da Dalto (MIMBUS), Christian Cousquer (CNAM)"],
+[1,"10:30","10:55","MS","A Vision for The European Smart Glass: Dream or Reality?","Anne Bajart (European Commission), Stefano Guerrieri (imec)"],
+[1,"10:30","10:55","TR3","How to Build for AR Glasses: Lessons from Shipping on Snap Spectacles","Pavlo Tkachenko, Stijn Spanhove (Pavlo & Stijn)"],
+[1,"10:30","12:15","WR2","Inside the French XR Ecosystem: From Core Tech to Industrial & Creative Deployment","Alexandre Ibanez (CNXR), François Bouille (French Touch Factory), David Nahon (Dassault Systèmes), Olivier Heim (Kalank Games), Adrien Guillotin (Inversive XR), Valentin Logeais (Myxed), Rachel Seddoh (CNXR)"],
+[1,"11:00","11:25","TR4","How AI and XR Can Help Create One Continuous Human Experience","John Nilsson (Novascaper)"],
+[1,"11:00","11:30","TR3","What Will Determine the Success of the Next Generation of XR Glasses?","Vincent Vanderbeck (imec), Theo Marescaux (Swave Photonics), Kia Nazarpour (Neuranics), Xavier Rottenberg (imec)"],
+[1,"11:00","11:30","TR1","How to Use SPECS in the Enterprise","Florian Haspinger (Hololight)"],
+[1,"11:00","17:00","EXPO","Expo & Playground",""],
+[1,"11:10","12:40","PITCH","Pitch Session – Startups","Ori Inbar (UnitedXR), Alex Coulombe (Agile Lens), Silke Schmidt (XR HUB Bavaria), Rahul Tomar (DigitalTwin Technology), Michał Michalewicz (KLM Ventures), Andrey Lunev (XR Crowd)"],
+[1,"11:30","13:00","NET","Lunch",""],
+[1,"13:00","13:25","TR4","Human-Machine Systems: Challenges and Rewards","Leonhard Vogelmeier (Airbus Defence and Space)"],
+[1,"13:00","13:25","MS","Introducing RAISE Council – Responsible Advertising for Immersive Spaces and Environments","Luis Bravo Martins (XRSI Europe)"],
+[1,"13:00","13:25","TR1","Spatial for Enterprise: Stop Building Worlds, Start Augmenting Work","Mark Chabot, Lars Kringebach (Trifork)"],
+[1,"13:00","13:50","TR3","The Future of XR: From Immersive Innovation to Global Business","Diana Bueno (ICEX – XR from Spain), Alan Navarro (Invelon), Alberto Carlier (Virtualware), Alvaro Antonanzas (DeuSens), César Urbina (IRALTA)"],
+[1,"13:00","14:00","B2B","B2B Session – Startups",""],
+[1,"13:00","14:00","VIP","Roundtable: From Pilot to Payback: Implementation or ROI? (VIP only)","Valerie Riffaud Cangelosi (Reapse Consulting)"],
+[1,"13:20","13:30","PITCH","XRMust – A Media about Immersive Storytelling","Mathieu Gayet (XRMust.com)"],
+[1,"13:30","13:55","TR1","AR Glasses for Industrial Use Cases: The Quest for the Holy Grail","Frédéric Borrel (Volvo Group)"],
+[1,"13:30","13:55","TR4","When Reality Becomes Programmable: AI + XR and the Future of the Experiences We Feel","Manuel Horischnik (Ibercover Studio)"],
+[1,"13:30","13:55","MS","Early, Weird, and Worth It: Building on SPECS Before the Playbook Exists","Jesse McCulloch (SPECS), Pavlo Tkachenko (Pavlo & Stijn), Sitan Doucara, Joshua Silva Maniche (Forgewise)"],
+[1,"13:40","15:00","PITCH","Pitch Session – Narratives","Sylvain Grain (Annecy / Mifa)"],
+[1,"14:00","14:20","TR4","Real-World Wins: Cutting Errors and Time-to-Value with AR, AI, and Data","Mark Sage (The AREA)"],
+[1,"14:00","14:25","TR1","Anchoring AR Content to the Real World: Lessons from Standardization and Telco Use Cases","Jérémy Lacoche (Orange)"],
+[1,"14:00","14:25","TR2","Dumb Problems, Smart Glasses","Brooks Filippin (ManageXR)"],
+[1,"14:00","14:25","MS","What's Next for XR? How Creativity and New Form Factors will Extend our Reality","Thomas Dexmier (HTC VIVE)"],
+[1,"14:00","14:25","TR3","Hong Kong Digital Entertainment Association Session","Aska Yeung (MateZ Lab), Connie Hui (Paraverse Technology)"],
+[1,"14:00","14:30","FOY","What are the Main Challenges for Sustainable Implementation of Immersive Learning?","Thierry Koscielniak (France Immersive Learning), Carl Boel (iLRN), Michael Barngrover (XR4Europe), Ekaterina Prasolova-Førland (NTNU), Fotis Liarokapis (CYENS), Krzysztof Walczak (Poznań UEB), Jule Krüger (iLRN / Univ. of Twente)"],
+[1,"14:25","14:45","TR4","The AI-Augmented XR Producer: Scaling Judgment Without Losing It","Johan Walters (Johan Walters XR)"],
+[1,"14:30","14:35","FOY","Supporter Spotlight: Arts et Métiers – ENSAM","Jean-Rémy Chardonnet"],
+[1,"14:30","14:55","TR2","The Use of Virtual Reality and its Efficacy in Teaching and Learning Forensic Science","Josephine Grech (University of Dundee)"],
+[1,"14:30","14:55","TR3","OpenXR Deep Dive: From Runtime Architecture to Multi-App Spatial Computing","Frédéric Plourde (Collabora | Khronos)"],
+[1,"14:30","14:55","MS","Dr. Sol Rogers in Conversation with Muki Kulhan: Building Award-Winning Spatial Immersive Worlds","Muki Kulhan (IBC Accelerators), Sol Rogers (Magnopus)"],
+[1,"14:30","14:55","TR1","Next-Gen XR Inflight Entertainment with PICO","Brandon Turnage (PICO XR), Moritz Engler (MSM.digital), Olivier Ilsen (TUI Airline)"],
+[1,"14:30","16:30","EXPO","Scientific Conference Research Posters Showcase",""],
+[1,"14:35","15:10","FOY","A Maturity Scan Instrument for the Sustainable Implementation of XR in Education and Enterprise Learning","Carl Boel (iLRN), Keith Mellingen (VRINN), Matthieu Lépine (IMMERSION), Adrian Obae (NEdHo Aviation), Maaike Compagnie (Grafisch Lyceum Rotterdam), Christa van der Toorn (eX:plain), Sonia Ben Abdeljelil (Deloitte Digital), Jean-Rémy Chardonnet (ENSAM)"],
+[1,"15:00","15:15","MS","European Technological Sovereignty","Renate Nikolay (European Commission)"],
+[1,"15:00","15:25","TR2","An Empirical Stakeholder Study of Barriers and Open Source Building Blocks in the European Digital Twin Ecosystem","Frank Feinbube (SAP), Ozlem Mis (Capgemini)"],
+[1,"15:00","16:00","VIP","Roundtable: How to Scale Immersive Healthcare in 2027 (VIP only)","Bob Fine (IVRHA)"],
+[1,"15:00","17:00","TR4","Designed to Disappear: Why Developers and Enterprises Are Choosing Even G2 (aanmelden vereist)","Raag Harshavat (Even Realities), Pavlo Tkachenko, Stijn Spanhove (Pavlo & Stijn), Jeffrey Breugelmans (AfterNow)"],
+[1,"15:10","15:15","FOY","Supporter Spotlight: i-Oasis","Abdoul Benamer (i-Oasis)"],
+[1,"15:10","16:10","B2B","B2B Session – Narratives",""],
+[1,"15:15","15:50","FOY","Ecosystems, Libraries, and Interoperability in Immersive Learning","Thierry Koscielniak, Laurent Da Dalto (MIMBUS), Cristina Obae (NEdHo), Fotis Liarokapis (CYENS), Stéphane Courgeon (Matts Digital), Sönke Kirchhof (INVR.SPACE), Abdoul Benamer (i-Oasis)"],
+[1,"15:30","15:55","TR1","Building with XR: From BIM to Mixed Reality on the Construction Site","Johnny Zschau (Roosens), Thierry Jourquin (XRintelligence)"],
+[1,"15:30","15:55","TR2","Designing the Threshold: Perception, Cognition, and the Ethics of XR","Michal Poustka (University of West Bohemia)"],
+[1,"15:30","15:55","TR3","What Will Make Smart Glasses an Everyday Habit?","Charleen Fang (XREAL), Tom Ffiske (Immersive Wire)"],
+[1,"15:35","16:15","PITCH","Pitch Session – Games","Arjuna \"AJ\" Sath (IGDA Berlin), Fernanda Pagani (Games Ground)"],
+[1,"15:40","16:05","MS","Linear versus Interactive Audio: What Fits Best for XR?","Walter Fiorini (Demute)"],
+[1,"15:50","15:55","FOY","Supporter Spotlight: EduXR","Carl Boel (iLRN)"],
+[1,"15:55","16:30","FOY","Content Creation Needs and Solutions for Immersive Learning","Nick Van Breda (Avans | NPULS), Christian Cousquer (CNAM), Francesco Ferrise (Politecnico di Milano), Michaël Schyns (HEC-ULiège), Anjela Mayer (Arts et Métiers), Jesus Garrido (Virtualware), Jeroen Boots (TU Delft), Mariano Alcañiz Raya (i3B)"],
+[1,"16:00","16:25","TR1","Mixed Reality for Construction Review and Mechanical Assembly Inspection","Akshai R, Bogdan Matei (Baker Hughes)"],
+[1,"16:00","16:25","TR3","How the Waveguide Is Blocking Mass-Market AR Glasses","Kayvan Mirza (Optinvent)"],
+[1,"16:00","16:25","TR2","SPECS: Going Native with SpecsNDK","Liviu Coconu (SPECS)"],
+[1,"16:15","17:10","MS","Building the Gaussian Splatting Ecosystem","Gabriele Romagnoli (XR AI Spotlight), Lisa Maria Egger (Arrival.Space), Laura Harvey (Vibe XR), Massimo Moretti (Solaya), Chengman Fey (XGRIDS)"],
+[1,"16:30","16:55","TR3","The Hinge: Hidden Technology in Smart Glasses","Stefan Braun (OBE)"],
+[1,"16:30","16:55","TR1","XR in Defence Applications Beyond the Lab","Tobias Sorg (HENSOLDT Sensors)"],
+[1,"16:30","17:25","TR2","Virtual Worlds Technologies for International Humanitarian Preparedness and Disaster Risk Reduction","Guillaume Auvray (XR Ireland), Guillaume Mathieu, Virginie Brision, Rowan Cody (Action Against Hunger), Alain Pagani (DFKI)"],
+[1,"16:30","17:30","B2B","B2B Session – Games",""],
+[1,"17:00","17:25","TR3","XR-SENSE: Streamed Haptic XR for New Generation Media and Interaction","Konstantinos Moustakas (University of Patras)"],
+[1,"18:30","22:00","MS","UnitedXR Europe Awards Ceremony and Reception","Rob Morgan (Playlines), Mitch Turnbull (Bramble Media)"],
+[2,"10:00","10:25","TR4","From Spectator to Participant: Gamifying Museum Experiences with XR","ARtak Gevorgyan, ARman Atoyan (ARLOOPA)"],
+[2,"10:00","10:25","TR2","Evolving the Web for Spatial Computing, Physical AI, and Robotics","Sean Mann (RP1), Neil Trevett (Metaverse Standards Forum)"],
+[2,"10:00","10:55","TR3","From Spatial Computing to Revenue: How Unexpected Partnerships bring Spatial Computing into Mainstream Industries","Gunther Broucke (BROSCI), Bernhard Schepens (CK Productions), Roderick Bedaux (PRISMAX)"],
+[2,"10:00","11:00","MS","How The Public Gets A Seat at the Immersive Table","Ben Erwin (Academy of Immersive Arts and Sciences), Heleen Rouw (CIIIC), Zillah Watson (Phase Space), Roberto Iacoviello (Rai)"],
+[2,"10:00","11:00","TR1","From Demo to Deployment: Making XR Adoption Work in Healthcare","Oliver A Kannape (HUG), Carine De Potter (CECS Brussels), José Ferrer Costa (JMIR | UOC), Marjaana Siivola (Aalto University)"],
+[2,"10:00","11:00","EXPO","Expo Tour: Tourism & Cultural Industries (VIP only)","Andy Gstoll (Gstoll Innovations)"],
+[2,"10:00","11:00","EXPO","Expo Tour: Aerospace, Defense & Security (VIP only)","Moritz Engler (MSM.digital)"],
+[2,"10:30","10:55","TR4","Re-Wiring Memory: Building the Cultural Infrastructure of Tomorrow with WebAR","Daniela Weiss (SystemKunst)"],
+[2,"10:30","10:55","TR2","glTF 2.1 and Beyond: Building Complex, Streamable, Interactive 3D Experiences","Neil Trevett (Metaverse Standards Forum)"],
+[2,"11:00","11:25","TR3","Hybrid Immersive Destinations: From Vision to Operation","Raphael Haddad (XRoam | UNIVRSE), Denys Lavigne (Oasis Immersion), Aubin Gasset (INO-VR)"],
+[2,"11:00","13:00","NET","Lunch",""],
+[2,"11:00","15:00","EXPO","Expo & Playground",""],
+[2,"11:30","12:10","PITCH","Nordic Immersive Intelligence: How Sweden and Norway Are Building Human-Centred XR Ecosystems","Peter Westerdahl (Linköping Univ.), Keith Mellingen (VRINN), Sami Hamid, Tobias Barvik (Glitch Studios), Bjørn Morten Steimler (Fynd Reality)"],
+[2,"12:00","13:00","B2B","B2B Session – Meet the Funds",""],
+[2,"12:15","12:45","PITCH","Meet the Belgian XR Captains","Cederik Haverbeke (XR Valley), Fabian Di Fiore (UHasselt), Sonia Ben Abdeljelil, Mathilde Toussaint (Deloitte Digital), Mahen De Beule (Bimefy)"],
+[2,"13:00","13:25","TR2","What Can We Learn from Apple's Approach to Spatial Computing?","Matvei Novoselov (Sony Group)"],
+[2,"13:00","13:25","TR1","AR for European Pharmaceutical Sovereignty; Hands-Free Operations in the Cleanroom","Guillaume Auvray (XR Ireland), Cordula Hansen (XYZ Technical Art Services), Vitalijs Skrivelis (PharmIdea)"],
+[2,"13:00","13:25","TR3","Architectures of the Impossible: Bringing M.C. Escher's Graphic Legacy to Life in Free-Roaming VR","Elia Vermander (RideFX), Giovanni Gallinaro (Maurits)"],
+[2,"13:00","13:25","MS","AI and Vision Guided Maintenance, Security, and Logistics on AR Standalone Glasses","Fax Quintus (i-mmersive)"],
+[2,"13:00","13:25","TR4","The Missing Sense: Why Scent Will Define the Next Generation of Immersive Experiences","Clothilde Dubernet (OLFY), Ellen Lande (#wildreindeervr)"],
+[2,"13:00","14:00","VIP","Roundtable: The Future of Tourism and the AI & XR Opportunity for 2027 (VIP only)","Andy Gstoll (Gstoll Innovations)"],
+[2,"13:30","13:55","TR4","Bringing Mixed Reality to the World's Most Iconic Historic Sites","Jonathan Dyne (Yalla.Digital), Oren De-Panther Weizman (Total-Viz)"],
+[2,"13:30","13:55","TR3","Scaling Location-Based VR Globally","Virgile Mangiavillano (Müzeverse), Jimmy Sjolander (Ahead XR)"],
+[2,"13:30","13:55","TR2","From Prototype to Pilot: Case Study from Tourism Industry","Margarita Chikobava (DFKI)"],
+[2,"13:30","13:55","TR1","Does VR actually Improve Medical Teaching – Clinical Trial Results","Sascha Decker (Universitätsmedizin Frankfurt)"],
+[2,"13:30","14:25","MS","Divergent Realities: Ethics, Rights and Social Impacts of XR and Smartglasses","Rob Morgan (Playlines), Alina Kadlubsky (HS Mittweida), John Walker (SURF), Kelsey Farish"],
+[2,"13:30","15:30","WR2","Build with VIVE Eagle SDK: Your Vision, Your Ecosystem","Martin Boisse (HTC)"],
+[2,"14:00","14:25","TR1","Why Good XR Still Fails: Lessons from 53 Clinicians Across Resource-Constrained Health Systems","Patrick Jolomba (Vantive)"],
+[2,"14:00","14:25","TR3","Building an LBE Business: From Visitor Experience to ROI","Rob Pereira (PICO XR), Raphael Haddad (XRoam | UNIVRSE)"],
+[2,"14:00","14:25","TR2","Volumetric Thinking: A Cognitive Shift for Spatial Experience Design","Mo Sayyar"],
+[2,"14:05","15:05","TR4","Turning Neighbourhood into Competitive Markets: Highlights on Cross-border Immersive Creation","Delphine Jenart (KIKK), Sebastian Gsuck (MediaApes), Chadi Abou Sariya (SpheriX360), Julia Hartnik (K8), Mélanie Rivière-Thimothée (Région Grand Est), Kristian Horsburgh (1535° Creative Hub)"],
+[2,"14:30","14:55","TR2","How to Make Interactive Virtual Reality Characters More Engaging","Joan Llobera (Artanim)"],
+[2,"14:30","14:55","TR3","LBE XR: Out-of-Home Entertainment Revolution",""],
+[2,"14:30","14:55","TR1","Making the Invisible Visible: Real-Time Physics and 3D Gaussian Splatting in Medical XR","Rahmat Rizal Andhi (St. Olav's Hospital)"],
+[2,"14:30","14:55","TR3","The World Is the Story: Designing Narrative for Location-Based AR","Gaby Sittova (YORD)"],
+[2,"14:35","15:30","MS","Are AI & XR Good in Bed?: The Orgasm Gap, Artificial Intimacy and the Future of Sexual Intelligence","Regina van Tongeren (WIIT), Carine De Potter (CECS Brussels), Muki Kulhan (IBC Accelerators)"],
+[2,"15:00","15:25","TR1","When Stories Become Interventions: Immersive Storytelling for Behavioural Change","Krupasagar Sridharan (CustomTechnologies Design Lab)"],
+[2,"15:00","15:25","TR2","When the Space Becomes the Interface: Designing Immersion at Architectural Scale","Janet Beck (GLASSEYE)"],
+[2,"15:45","16:30","MS","UnitedXR Europe Wrap-up and Best in Show Awards","Ori Inbar, Alexandra Gérard (UnitedXR Europe)"]
+];
+const ROOMS={MS:["Main Stage","#e4002b"],TR1:["Track 1 · Maritime","#1f5fd1"],TR2:["Track 2 · Coffee Lounge","#0a8a5f"],TR3:["Track 3 · Orangerie","#d17a00"],TR4:["Track 4 · Classroom","#7a3cc2"],WR2:["Workshop · Living Room","#00838f"],PITCH:["Pitch Stage (Shed 1)","#d23c96"],B2B:["B2B Area (Shed 1)","#8a8a8a"],EXPO:["Expo Hall (Shed 1)","#8a8a8a"],FOY:["Foyer 1","#6b7d00"],VIP:["VIP Lounge","#8a8a8a"],SOC:["Social Space (Shed 1)","#d23c96"],NET:["Netwerken","#8a8a8a"],OWN:["Eigen afspraak","#111"]};
+const ORDER=Object.keys(ROOMS);
+const DAYS=[{k:"2026-12-07",s:"ma",n:"7",l:"maandag"},{k:"2026-12-08",s:"di",n:"8",l:"dinsdag"},{k:"2026-12-09",s:"wo",n:"9",l:"woensdag"}];
+const m=t=>{const[a,b]=t.split(":");return a*60+ +b};
+const hm=x=>String(Math.floor(x/60)).padStart(2,"0")+":"+String(x%60).padStart(2,"0");
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const S=RAW.map((a,i)=>({id:"s"+a[0]+"-"+a[1].replace(":","")+"-"+a[3]+"-"+i,d:a[0],s:m(a[1]),e:m(a[2]),r:a[3],t:a[4],p:a[5],vip:/VIP/.test(a[4])||a[3]==="VIP",info:a[3]==="NET"||a[4]==="Expo & Playground"}));
+const byId=Object.fromEntries(S.map(x=>[x.id,x]));
+const K="uxr26-v1";
+const st={day:0,view:"prog",q:"",vip:false,favs:new Set(),own:[],open:new Set(),edit:null};
+try{const j=JSON.parse(localStorage.getItem(K)||"{}");st.favs=new Set(j.favs||[]);st.own=Array.isArray(j.own)?j.own:[];st.vip=!!j.vip;}catch(e){}
+const save=()=>{try{localStorage.setItem(K,JSON.stringify({favs:[...st.favs],own:st.own,vip:st.vip}))}catch(e){}};
+const now=()=>{const d=new Date();const k=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");return{di:DAYS.findIndex(x=>x.k===k),min:d.getHours()*60+d.getMinutes()}};
+const ownItems=d=>st.own.filter(o=>o.d===d).map(o=>({...o,r:"OWN",p:o.l||"",isOwn:true}));
+const mine=d=>[...S.filter(x=>x.d===d&&st.favs.has(x.id)),...ownItems(d)].sort((a,b)=>a.s-b.s||a.e-b.e);
+const STAR='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+const $=id=>document.getElementById(id);
+const main=$("main");
+
+function card(x,N){
+  const live=N.di===x.d&&N.min>=x.s&&N.min<x.e;
+  const fav=st.favs.has(x.id);
+  const R=ROOMS[x.r]||["?","#888"];
+  return `<article class="card${fav?" fav":""}${x.isOwn?" own":""}${st.open.has(x.id)?" open":""}" data-id="${esc(x.id)}" tabindex="0">
+<div class="ch"><span class="rm"><i style="background:${R[1]}"></i>${esc(x.isOwn?"Eigen afspraak":R[0])}</span><span class="tt">${hm(x.s)}–${hm(x.e)}</span>${live?'<span class="live">nu</span>':""}${x.vip?'<span class="vipb">VIP</span>':""}</div>
+<h3>${esc(x.t)}</h3>${x.p?`<p class="sp">${esc(x.p)}</p>`:""}
+${x.isOwn?"":`<button class="star" data-fav="${esc(x.id)}" aria-pressed="${fav}" aria-label="${fav?"Verwijder uit":"Zet in"} mijn planning">${STAR}</button>`}</article>`;
+}
+
+function renderProg(N){
+  const q=st.q.trim().toLowerCase();
+  const ok=x=>(st.vip||!x.vip)&&(!q||(x.t+" "+x.p+" "+(ROOMS[x.r]||[""])[0]).toLowerCase().includes(q));
+  const all=[...S.filter(x=>x.d===st.day),...ownItems(st.day)].filter(ok);
+  const B=new Map();
+  const get=k=>{if(!B.has(k))B.set(k,{c:[],i:[]});return B.get(k)};
+  all.forEach(x=>{const b=get(Math.floor(x.s/30)*30);(x.info?b.i:b.c).push(x)});
+  const keys=[...B.keys()].sort((a,b)=>a-b);
+  if(!keys.length){main.innerHTML=`<p class="empty">Niets gevonden voor “${esc(st.q)}” op ${DAYS[st.day].l}.</p>`;return}
+  main.innerHTML=keys.map(k=>{
+    const b=B.get(k);
+    b.c.sort((a,c)=>a.s-c.s||ORDER.indexOf(a.r)-ORDER.indexOf(c.r));
+    const ong=all.filter(x=>!x.info&&x.s<k&&x.e>k);
+    const ends=Math.max(k+30,...b.c.map(x=>x.e),...b.i.map(x=>x.e));
+    const past=N.di===st.day&&N.min>=ends&&!ong.some(x=>x.e>N.min);
+    const isNow=N.di===st.day&&N.min>=k&&N.min<k+30;
+    const n=b.c.length;
+    return `<section class="slot${past?" past":""}${isNow?" now":""}" id="b${k}">
+<div class="tm"><b>${hm(k)}</b><span>${n>1?n+" tegelijk":n===1?"1 sessie":""}</span></div>
+<div class="sb">${b.i.map(x=>`<p class="info"><b>${esc(x.t)}</b> ${hm(x.s)}–${hm(x.e)}</p>`).join("")}
+${ong.length?`<div class="ong">${ong.map(x=>`<button data-jump="${esc(x.id)}" class="${st.favs.has(x.id)?"f":""}">Loopt nog: ${esc(x.t.length>48?x.t.slice(0,46)+"…":x.t)} · tot ${hm(x.e)}</button>`).join("")}</div>`:""}
+${n?`<div class="row">${b.c.map(x=>card(x,N)).join("")}</div>`:""}</div></section>`;
+  }).join("");
+}
+
+function renderPlan(N){
+  const items=mine(st.day);
+  const cf=new Map();
+  items.forEach((a,i)=>items.forEach((b,j)=>{if(i!==j&&a.s<b.e&&b.s<a.e){if(!cf.has(a.id))cf.set(a.id,[]);cf.get(a.id).push(b)}}));
+  let h="";
+  if(!items.length)h=`<p class="empty">Nog niets gepland op ${DAYS[st.day].l}. Tik de ster bij een sessie in het programma, of voeg hieronder een eigen afspraak toe.</p>`;
+  else{
+    h='<ul class="plan">';
+    let lastEnd=null;
+    items.forEach(x=>{
+      if(lastEnd!==null&&x.s-lastEnd>=15)h+=`<li class="gap">${x.s-lastEnd} min vrij · ${hm(lastEnd)}–${hm(x.s)}</li>`;
+      lastEnd=Math.max(lastEnd??0,x.e);
+      const R=ROOMS[x.r]||["?","#888"];const c=cf.get(x.id);
+      const live=N.di===x.d&&N.min>=x.s&&N.min<x.e;
+      h+=`<li class="pi${c?" cf":""}${x.isOwn?" own":""}"><div class="pt"><b>${hm(x.s)}</b><span>tot ${hm(x.e)}</span></div>
+<div><div class="ch"><span class="rm"><i style="background:${R[1]}"></i>${esc(x.isOwn?(x.l||"Eigen afspraak"):R[0])}</span>${live?'<span class="live">nu</span>':""}</div><h3>${esc(x.t)}</h3>
+${!x.isOwn&&x.p?`<p class="sp">${esc(x.p)}</p>`:""}${c?`<p class="warn">Overlapt met ${c.map(o=>esc(o.t.length>40?o.t.slice(0,38)+"…":o.t)).join(" en ")}</p>`:""}</div>
+<div class="act">${x.isOwn?`<button data-edit="${esc(x.id)}">Wijzig</button><button data-del="${esc(x.id)}">Verwijder</button>`:`<button data-fav="${esc(x.id)}" aria-label="Uit planning halen">Eruit</button>`}</div></li>`;
+    });
+    h+="</ul>";
+  }
+  const e=st.edit?st.own.find(o=>o.id===st.edit):null;
+  h+=`<form class="own" id="f" novalidate><h2>${e?"Afspraak wijzigen":"Eigen afspraak toevoegen"}</h2>
+<label class="w2">Wat<input id="f-t" required maxlength="120" value="${esc(e?.t||"")}" placeholder="Bijv. koffie met …"></label>
+<label class="w2">Waar<input id="f-l" maxlength="80" value="${esc(e?.l||"")}" placeholder="Bijv. stand 12, Foyer"></label>
+<label>Dag<select id="f-d">${DAYS.map((d,i)=>`<option value="${i}"${(e?e.d:st.day)===i?" selected":""}>${d.l} ${d.n} dec</option>`).join("")}</select></label>
+<label>Van<input id="f-s" type="time" step="300" value="${e?hm(e.s):""}"></label>
+<label>Tot<input id="f-e" type="time" step="300" value="${e?hm(e.e):""}"></label>
+<div class="btns"><button class="btn" type="submit">${e?"Opslaan":"Toevoegen"}</button>${e?'<button class="btn ghost" type="button" id="f-x">Annuleer</button>':""}<span class="err" id="f-err" role="alert"></span></div></form>`;
+  main.innerHTML=h;
+}
+
+function renderNext(N){
+  const el=$("next");
+  if(N.di<0){el.innerHTML="";return}
+  const it=mine(N.di);
+  const cur=it.filter(x=>N.min>=x.s&&N.min<x.e);
+  const nx=it.find(x=>x.s>N.min);
+  const lab=x=>`<b>${esc(x.t.length>60?x.t.slice(0,58)+"…":x.t)}</b> · ${esc(x.isOwn?(x.l||"eigen afspraak"):ROOMS[x.r][0])}`;
+  let h="";
+  cur.forEach(x=>h+=`<div><span class="lbl">Nu</span>${lab(x)} · tot ${hm(x.e)}</div>`);
+  if(nx)h+=`<div><span class="lbl">${hm(nx.s)}</span>${lab(nx)} · over ${nx.s-N.min} min</div>`;
+  if(!h)h=it.length?`<div><span class="lbl">Klaar</span>Niets meer gepland vandaag.</div>`:`<div><span class="lbl">Vandaag</span>Nog geen sterren gezet.</div>`;
+  el.innerHTML=h;
+}
+
+function render(){
+  const N=now();
+  $("days").innerHTML=DAYS.map((d,i)=>{const c=mine(i).length;return `<button class="day" data-day="${i}" aria-pressed="${st.day===i}"><span>${d.s}</span><b>${d.n}</b>${c?`<span class="ct">${c}</span>`:""}</button>`}).join("");
+  $("v-prog").setAttribute("aria-pressed",st.view==="prog");
+  $("v-plan").setAttribute("aria-pressed",st.view==="plan");
+  $("v-plan").textContent="Mijn planning";
+  $("tools").style.display=st.view==="prog"?"":"none";
+  $("vip").checked=st.vip;
+  st.view==="prog"?renderProg(N):renderPlan(N);
+  renderNext(N);
+  setHH();
+}
+function setHH(){document.documentElement.style.setProperty("--hh",($("bar").offsetHeight+8)+"px")}
+
+let undo=null,tt=null;
+function toast(msg,fn){const t=$("toast");t.innerHTML=`<span>${esc(msg)}</span>${fn?'<button id="undo">Ongedaan maken</button>':""}`;t.hidden=false;undo=fn;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true;undo=null},5000)}
+$("toast").addEventListener("click",e=>{if(e.target.id==="undo"&&undo){undo();undo=null;$("toast").hidden=true;save();render()}});
+
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button,article.card");if(!t)return;
+  if(t.dataset.day){st.day=+t.dataset.day;st.edit=null;render();window.scrollTo({top:0});return}
+  if(t.id==="v-prog"||t.id==="v-plan"){st.view=t.id==="v-prog"?"prog":"plan";st.edit=null;render();window.scrollTo({top:0});return}
+  if(t.dataset.fav){const id=t.dataset.fav;st.favs.has(id)?st.favs.delete(id):st.favs.add(id);save();render();return}
+  if(t.dataset.jump){const el=document.querySelector(`[data-id="${CSS.escape(t.dataset.jump)}"]`);if(el)el.scrollIntoView({behavior:"smooth",block:"center",inline:"center"});return}
+  if(t.dataset.del){const i=st.own.findIndex(o=>o.id===t.dataset.del);if(i<0)return;const [o]=st.own.splice(i,1);save();render();toast("Afspraak verwijderd",()=>st.own.splice(i,0,o));return}
+  if(t.dataset.edit){st.edit=t.dataset.edit;render();$("f").scrollIntoView({behavior:"smooth"});return}
+  if(t.id==="f-x"){st.edit=null;render();return}
+  if(t.matches("article.card")){const id=t.dataset.id;st.open.has(id)?st.open.delete(id):st.open.add(id);t.classList.toggle("open");}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("article.card"))e.target.click()});
+document.addEventListener("submit",e=>{
+  if(e.target.id!=="f")return;e.preventDefault();
+  const t=$("f-t").value.trim(),s=$("f-s").value,en=$("f-e").value,d=+$("f-d").value,l=$("f-l").value.trim();
+  const err=$("f-err");
+  if(!t){err.textContent="Geef de afspraak een naam.";return}
+  if(!s||!en){err.textContent="Vul begin- en eindtijd in.";return}
+  if(m(en)<=m(s)){err.textContent="Eindtijd moet na de begintijd liggen.";return}
+  if(st.edit){const o=st.own.find(x=>x.id===st.edit);Object.assign(o,{t,l,d,s:m(s),e:m(en)});st.edit=null}
+  else st.own.push({id:"o"+Date.now().toString(36),t,l,d,s:m(s),e:m(en)});
+  st.day=d;save();render();toast("Opgeslagen in je planning");
+});
+$("q").addEventListener("input",e=>{st.q=e.target.value;render()});
+$("vip").addEventListener("change",e=>{st.vip=e.target.checked;save();render()});
+const ro=new ResizeObserver(setHH);ro.observe($("bar"));
+
+const N0=now();
+if(N0.di>=0)st.day=N0.di;
+render();
+if(N0.di>=0){const k=Math.floor(N0.min/30)*30;const slots=[...document.querySelectorAll(".slot")];const tgt=slots.filter(s=>+s.id.slice(1)<=k).pop();if(tgt&&tgt!==slots[0])requestAnimationFrame(()=>tgt.scrollIntoView({block:"start"}))}
+setInterval(()=>{if(!document.querySelector("#f input:focus,#q:focus"))render()},60000);
+}
+</script>
+</body>
+</html>
